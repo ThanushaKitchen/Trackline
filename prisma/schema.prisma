@@ -1,0 +1,432 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum ProjectRole {
+  LEAD
+  MEMBER
+  VIEWER
+}
+
+enum IssueType {
+  TASK
+  STORY
+  BUG
+  EPIC
+}
+
+enum IssuePriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum IssueStatusCategory {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum TestCaseStatus {
+  DRAFT
+  READY
+  PASSED
+  FAILED
+  BLOCKED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+}
+
+enum JobRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String
+  jobTitle    String?
+  avatarUrl   String?
+  passwordHash String?
+  emailVerifiedAt DateTime?
+  onboardingCompletedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  memberships OrganizationMember[]
+  projectMemberships ProjectMember[]
+  assignedIssues Issue[] @relation("IssueAssignee")
+  reportedIssues Issue[] @relation("IssueReporter")
+  activities IssueActivity[]
+  createdTestCases TestCase[]
+  sessions Session[]
+  oauthAccounts OAuthAccount[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+  comments Comment[]
+  watchedIssues IssueWatcher[]
+  notifications Notification[]
+  auditLogs AuditLog[]
+  webhookSubscriptions WebhookSubscription[]
+  invitationsSent OrganizationInvitation[] @relation("InvitationSender")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  industry  String?
+  sizeBand  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  members   OrganizationMember[]
+  projects  Project[]
+  auditLogs AuditLog[]
+  webhookSubscriptions WebhookSubscription[]
+  invitations OrganizationInvitation[]
+}
+
+model OrganizationInvitation {
+  id             String   @id @default(cuid())
+  organizationId String
+  email          String
+  invitedName    String?
+  role           OrganizationRole @default(MEMBER)
+  projectIds     String[]
+  projectRole    ProjectRole @default(MEMBER)
+  tokenHash      String   @unique
+  invitedById    String
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy      User @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+  @@unique([organizationId, email])
+  @@index([email, expiresAt])
+}
+
+model OrganizationMember {
+  organizationId String
+  userId String
+  role OrganizationRole @default(MEMBER)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([organizationId, userId])
+}
+
+model Project {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  key            String
+  description    String?
+  issueSequence  Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members        ProjectMember[]
+  statuses       ProjectStatus[]
+  sprints        Sprint[]
+  issues         Issue[]
+  auditLogs      AuditLog[]
+  webhookSubscriptions WebhookSubscription[]
+  @@unique([organizationId, key])
+  @@index([organizationId])
+}
+
+model Sprint {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  goal      String?
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues    Issue[]
+  @@index([projectId, isActive])
+}
+
+model ProjectMember {
+  projectId String
+  userId String
+  role ProjectRole @default(MEMBER)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([projectId, userId])
+}
+
+model ProjectStatus {
+  id        String @id @default(cuid())
+  projectId String
+  name      String
+  category  IssueStatusCategory
+  position  Int
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues    Issue[]
+  @@unique([projectId, name])
+  @@unique([projectId, position])
+}
+
+model Issue {
+  id          String @id @default(cuid())
+  projectId   String
+  number      Int
+  title       String
+  description String?
+  type        IssueType @default(TASK)
+  priority    IssuePriority @default(MEDIUM)
+  statusId    String
+  reporterId  String
+  assigneeId  String?
+  sprintId    String?
+  parentId    String?
+  points      Int      @default(0)
+  rank        String
+  dueDate     DateTime?
+  version     Int @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status      ProjectStatus @relation(fields: [statusId], references: [id])
+  reporter    User @relation("IssueReporter", fields: [reporterId], references: [id])
+  assignee    User? @relation("IssueAssignee", fields: [assigneeId], references: [id])
+  sprint      Sprint? @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  parent      Issue? @relation("IssueHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Issue[] @relation("IssueHierarchy")
+  comments    Comment[]
+  activities  IssueActivity[]
+  testCases   TestCase[]
+  watchers    IssueWatcher[]
+  notifications Notification[]
+  auditLogs   AuditLog[]
+  @@unique([projectId, number])
+  @@index([projectId, statusId, rank])
+  @@index([assigneeId])
+  @@index([parentId])
+}
+
+model IssueWatcher {
+  issueId   String
+  userId    String
+  createdAt DateTime @default(now())
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([issueId, userId])
+  @@index([userId])
+}
+
+model TestCase {
+  id             String         @id @default(cuid())
+  issueId        String
+  creatorId      String
+  title          String
+  preconditions  String?
+  steps          Json
+  expectedResult String
+  status         TestCaseStatus @default(DRAFT)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  issue          Issue          @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  creator        User           @relation(fields: [creatorId], references: [id])
+  @@index([issueId, createdAt])
+}
+
+model Comment {
+  id        String @id @default(cuid())
+  issueId   String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  issue     Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author    User  @relation(fields: [authorId], references: [id])
+  @@index([issueId, createdAt])
+}
+
+model IssueActivity {
+  id        String @id @default(cuid())
+  issueId   String
+  actorId   String
+  action    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+  issue     Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor     User @relation(fields: [actorId], references: [id])
+  @@index([issueId, createdAt])
+}
+
+model OutboxEvent {
+  id          String @id @default(cuid())
+  topic       String
+  aggregateId String
+  payload     Json
+  createdAt   DateTime @default(now())
+  processedAt DateTime?
+  attempts    Int @default(0)
+  lastError   String?
+  status      OutboxStatus @default(PENDING)
+  nextAttemptAt DateTime @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  @@index([status, nextAttemptAt, createdAt])
+}
+
+model Notification {
+  id            String   @id @default(cuid())
+  userId        String
+  issueId       String?
+  sourceEventId String
+  type          String
+  title         String
+  body          String
+  readAt        DateTime?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issue         Issue?   @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  @@unique([sourceEventId, userId])
+  @@index([userId, readAt, createdAt])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String?
+  issueId        String?
+  actorId        String?
+  sourceEventId  String   @unique
+  action         String
+  entityType     String
+  entityId       String
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issue          Issue?   @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor          User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  @@index([organizationId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([issueId, createdAt])
+}
+
+model WebhookSubscription {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String?
+  createdById    String
+  name           String
+  url            String
+  events         String[]
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy      User @relation(fields: [createdById], references: [id])
+  deliveries     WebhookDelivery[]
+  @@index([organizationId, active])
+  @@index([projectId, active])
+}
+
+model WebhookDelivery {
+  id             String @id @default(cuid())
+  subscriptionId String
+  sourceEventId  String
+  eventType      String
+  payload        Json
+  status         DeliveryStatus @default(PENDING)
+  attempts       Int @default(0)
+  nextAttemptAt  DateTime @default(now())
+  responseCode   Int?
+  lastError      String?
+  deliveredAt    DateTime?
+  createdAt      DateTime @default(now())
+  subscription   WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  @@unique([subscriptionId, sourceEventId])
+  @@index([status, nextAttemptAt])
+}
+
+model BackgroundJobRun {
+  id         String @id @default(cuid())
+  jobName    String
+  workerId   String
+  status     JobRunStatus @default(RUNNING)
+  scanned    Int @default(0)
+  processed  Int @default(0)
+  failed     Int @default(0)
+  details    Json?
+  startedAt  DateTime @default(now())
+  finishedAt DateTime?
+  @@index([jobName, startedAt])
+}

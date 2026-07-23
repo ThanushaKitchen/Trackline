@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: trackline
+      POSTGRES_PASSWORD: trackline
+      POSTGRES_DB: trackline
+    ports:
+      - "5433:5432"
+    volumes:
+      - trackline_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackline -d trackline"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  trackline_postgres:
